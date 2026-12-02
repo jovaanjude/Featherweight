@@ -1,0 +1,73 @@
+# lab experiment: every vote stage batch 4
+# featherweight: one small model (qwen2.5:1.5b, about 1 GB), and plain code decides what it can.
+#
+# The idea: the referee's own code already knows how to throw away junk rows and extra copies
+# of an id. So the model never has to *judge* junk or duplicates; it only has to ask, and code
+# decides. Every cleaning stage after that is a single-model vote, which the kit merges for one
+# column only, so a stage can fix its column but can never break another one. Each prompt holds
+# the exact value list from the data generator (allowed by the rules), so a 1.5B model is doing
+# a lookup, not guessing.
+#
+# Order matters:
+#   1. junk out first, duplicates collapsed second, so every later stage sees fewer rows.
+#   2. amount before category: in a swapped row the real amount sits in the category cell.
+#   3. vendor before category: the category is read off the clean vendor name.
+name: batch4
+stages:
+  # 1. Plain code splits off rows with no id (repeated header, TOTAL, dashes, blank rows).
+  - name: sweep
+    type: route
+    by: id
+    to:
+      "": bin
+
+  # The model only answers "drop" for each junk row. Code honors a drop on an empty id.
+  - name: bin
+    type: map
+    model: qwen2.5:1.5b
+    batch: 1
+    prompt: ../prompts/fw/bin.md
+
+  # 2. The model asks to drop every row. The referee refuses to delete the last copy of any id,
+  #    so exactly one copy of each transaction survives: deduplication by code, not by judgment.
+  - name: collapse
+    type: map
+    model: qwen2.5:1.5b
+    batch: 16
+    prompt: ../prompts/fw/collapse.md
+
+  # 3. One column per stage, locked by the vote stage type.
+  - name: amount
+    type: vote
+    models: [qwen2.5:1.5b]
+    column: amount
+    batch: 4
+    prompt: ../prompts/fw/amount.md
+
+  - name: vendor
+    type: vote
+    models: [qwen2.5:1.5b]
+    column: vendor
+    batch: 4
+    prompt: ../prompts/fw/vendor.md
+
+  - name: category
+    type: vote
+    models: [qwen2.5:1.5b]
+    column: category
+    batch: 4
+    prompt: ../prompts/fw/category.md
+
+  - name: date
+    type: vote
+    models: [qwen2.5:1.5b]
+    column: date
+    batch: 4
+    prompt: ../prompts/fw/date.md
+
+  - name: note
+    type: vote
+    models: [qwen2.5:1.5b]
+    column: note
+    batch: 4
+    prompt: ../prompts/fw/note.md

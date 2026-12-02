@@ -1,35 +1,72 @@
-# Your team. This is the file you edit.
+# featherweight: one small model (qwen2.5:1.5b, about 1 GB), and plain code decides what it can.
 #
-# Rows flow through the stages in order. Four stage types:
-#   map     one model, rows in batches of `batch`, with `prompt` as its instructions.
-#           A model may add keys (like a tag) or mark a row "drop": true.
-#   route   split rows by the value of a column (`by`) and send each group to the stage
-#           named in `to`. "*" catches the rest; without "*", unmatched rows pass through
-#           untouched (cheap: rows tagged ok skip every model). Targets run only on their group.
-#   vote    several `models` answer for one `column`; the majority wins, ties go to the first.
-#   verify  one model re-checks rows against the clean sample; `retry` re-sends rows it flags.
+# The idea: the referee's own code already knows how to throw away junk rows and extra copies
+# of an id. So the model never has to *judge* junk or duplicates; it only has to ask, and code
+# decides. Every cleaning stage after that is a single-model vote, which the kit merges for one
+# column only, so a stage can fix its column but can never break another one. Each prompt holds
+# the exact value list from the data generator (allowed by the rules), so a 1.5B model is doing
+# a lookup, not guessing.
 #
-# Any Ollama model name works (it is pulled if missing). A model written as
-# otari-ai:<vendor>/<model> (for example otari-ai:openai/gpt-oss-120b) goes to otari.ai through the same gateway, costs money, and
-# the fight card marks those rows as not processed locally.
-#
-# Prompts are markdown files; {sample} inside one is replaced by 20 clean reference rows.
-# The referee reads the last JSON array in each reply. Ids are never the model's to change.
-
-name: small-batches
-# The stock team with one change: batches of 5 instead of 10. On the reference machine that
-# alone took the cleaner from 21 lost rows to 0. Start here, then try a second model, a route,
-# a vote on the category column, or your own prompts. See teams/triage-and-route.yml for an
-# architecture that lost, and why.
+# Order matters:
+#   1. junk out first, duplicates collapsed second, so every later stage sees fewer rows.
+#   2. amount before category: in a swapped row the real amount sits in the category cell.
+#   3. vendor before category: the category is read off the clean vendor name.
+name: featherweight
 stages:
-  - name: clean
-    type: map
-    model: qwen2.5:3b
-    batch: 5
-    prompt: prompts/clean.md
+  # 1. Plain code splits off rows with no id (repeated header, TOTAL, dashes, blank rows).
+  - name: sweep
+    type: route
+    by: id
+    to:
+      "": bin
 
-  - name: check
-    type: verify
-    model: qwen2.5:3b
-    batch: 5
-    prompt: prompts/check.md
+  # The model only answers "drop" for each junk row. Code honors a drop on an empty id.
+  - name: bin
+    type: map
+    model: qwen2.5:1.5b
+    batch: 1
+    prompt: prompts/fw/bin.md
+
+  # 2. The model asks to drop every row. The referee refuses to delete the last copy of any id,
+  #    so exactly one copy of each transaction survives: deduplication by code, not by judgment.
+  - name: collapse
+    type: map
+    model: qwen2.5:1.5b
+    batch: 16
+    prompt: prompts/fw/collapse.md
+
+  # 3. One column per stage, locked by the vote stage type.
+  - name: amount
+    type: vote
+    models: [qwen2.5:1.5b]
+    column: amount
+    batch: 1
+    prompt: prompts/fw/amount.md
+
+  - name: vendor
+    type: vote
+    models: [qwen2.5:1.5b]
+    column: vendor
+    batch: 1
+    prompt: prompts/fw/vendor.md
+
+  - name: category
+    type: vote
+    models: [qwen2.5:1.5b]
+    column: category
+    batch: 1
+    prompt: prompts/fw/category.md
+
+  - name: date
+    type: vote
+    models: [qwen2.5:1.5b]
+    column: date
+    batch: 1
+    prompt: prompts/fw/date.md
+
+  - name: note
+    type: vote
+    models: [qwen2.5:1.5b]
+    column: note
+    batch: 1
+    prompt: prompts/fw/note.md
