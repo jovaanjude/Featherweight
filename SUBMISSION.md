@@ -193,9 +193,42 @@ Specific beats polite.
 
 **Where did setup or the fight slow you down or break?** Steps to reproduce if you can.
 
+1. **HTTP 409 on the first fight.** On a fresh Otari with the default team.yml, `make fight` failed with
+   `HTTP 409 'qwen2.5:3b' is already offered`. Both teams use the same model, so it got registered twice.
+   Rerunning got past it, but a new user sees a crash on their first command.
+2. **A 404 that didn't say which Ollama it hit.** On Windows + WSL, `host.docker.internal` pointed Otari at
+   a Windows Ollama without the models, not the WSL one. The preflight just said 404. Printing the Ollama
+   URL it called would have saved me the debugging. (Fix: `OLLAMA_URL_FROM_DOCKER=http://<WSL IP>:11434`.)
+3. **Cold-start timeout.** The first preflight timed out while the model was still loading. A rerun worked.
+
+After that, no failed requests in any scored run.
+
 **What did you look for in Otari (dashboard, logs, config) and not find?**
 
+- **The model's raw reply per request.** When a stage garbled a row, I wanted to see exactly what the model
+  answered. Otari shows the request happened, its tokens and latency, but I couldn't find the prompt and
+  response bodies, so I debugged from `fight-log.jsonl` and the clean CSVs instead.
+- **Grouping by stage.** Usage is per API key, which is per team. My team has 8 stages under one key, so I
+  couldn't see in Otari which stage was slow or token-heavy. The card's "Where the work went" table filled
+  that gap, but a request tag or metadata field in Otari's usage view would make it native.
+- **Which backend URL a model routes to.** During the wrong-Ollama problem above, I looked for where Otari
+  shows the upstream URL it is calling for a model, and its health, and didn't find it.
+- **Model load state / keep-alive.** Nothing showed whether a model was loaded or cold, which is what caused
+  the preflight timeout.
+
 **Would you put Otari in front of your own local models after this? Why or why not?**
+
+Yes. Three reasons from this jam:
+
+- **One key per app, with usage per key.** That gave me a clean split between the stock team and mine for
+  free; I'd use the same thing to separate my own projects hitting one Ollama.
+- **Proof of where a request ran.** The provider header on every response is how the card shows 100% local.
+  For anything with private data, being able to *show* nothing left the machine matters more than being told.
+- **Swapping backends without touching the app.** The team file names a model and Otari decides where it
+  runs, so moving a stage to a different Ollama or a hosted model is a config change.
+
+What would make it an easy yes: clearer errors when the upstream is wrong (the 404 above), and request bodies
+or per-request tags in the dashboard for debugging.
 
 ## 4. Video
 
