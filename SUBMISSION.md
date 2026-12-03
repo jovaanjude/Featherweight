@@ -234,3 +234,5 @@ or per-request tags in the dashboard for debugging.
 
 Link to your screen recording, up to 3 minutes, with your voice: `make fight` running, your fight
 card, and what you changed in `team.yml` and why.
+
+https://youtu.be/ZhkD6N6phHw
